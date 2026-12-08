@@ -75,6 +75,7 @@ const PUBLIC_WS = 'wss://api.derivws.com/trading/v1/options/ws/public';
 const SYMS = [['1HZ100V','Volatility 100 (1s) Index'],['1HZ50V','Volatility 50 (1s) Index'],['1HZ10V','Volatility 10 (1s) Index'],['R_100','Volatility 100 Index'],['R_50','Volatility 50 Index'],['R_10','Volatility 10 Index']];
 const $ = s => document.querySelector(s);
 let ws, token = sessionStorage.getItem('tok'), accts = [], acct = null, props = {}, rid = 0, busy = false;
+let retries = 0, rt;
 
 function log(x){ const d=$('#dbg'); d.textContent = (typeof x==='string'?x:JSON.stringify(x)).slice(0,600)+'\n'+d.textContent.slice(0,6000); }
 function err(m){ $('#err').textContent = m||''; }
@@ -149,11 +150,16 @@ function setBuy(on){ $('#buyUp').disabled = $('#buyDown').disabled = !on; }
 
 function onMsg(e){
   const m = JSON.parse(e.data);
-  if(m.error){ err(m.error.message || 'Something went wrong.'); log(m.error); return; }
+  if(m.error){
+    err(m.error.message || 'Something went wrong.');
+    log({error:m.error, type:m.msg_type, req:m.echo_req});
+    if(m.msg_type==='proposal' && retries<3){ retries++; clearTimeout(rt); rt=setTimeout(subscribeAll,3000); }
+    return;
+  }
   if(m.msg_type==='tick') $('#price').textContent = m.tick.quote;
   else if(m.msg_type==='balance') $('#balance').textContent = 'Balance: ' + Number(m.balance.balance).toFixed(2) + ' ' + m.balance.currency;
   else if(m.msg_type==='proposal'){
-    props[m.echo_req.contract_type] = m.proposal;
+    retries = 0; props[m.echo_req.contract_type] = m.proposal;
     const el = m.echo_req.contract_type==='CALL' ? '#payUp' : '#payDown';
     $(el).textContent = 'Payout ' + m.proposal.payout;
     setBuy(props.CALL && props.PUT && !busy); err('');
